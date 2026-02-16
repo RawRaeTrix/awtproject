@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Print System</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        input, select, button {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover { background: #45a049; }
+        .hidden { display: none; }
+        .info { background: #e3f2fd; padding: 10px; border-radius: 4px; margin: 10px 0; }
+        .success { background: #c8e6c9; padding: 15px; border-radius: 4px; text-align: center; }
+    </style>
+</head>
+<body>
+    <h1>🖨️ Self-Serve Printing</h1>
+
+    <div class="card">
+        <h3>Upload File</h3>
+        <input type="file" id="fileInput" accept=".pdf,.doc,.jpg,.png">
+        <div id="fileInfo" class="info hidden"></div>
+    </div>
+
+    <div class="card hidden" id="optionsCard">
+        <h3>Print Options</h3>
+        <select id="colorMode">
+            <option value="bw">Black & White (₹5/page)</option>
+            <option value="color">Color (₹10/page)</option>
+        </select>
+        <input type="number" id="copies" min="1" max="10" value="1" placeholder="Copies">
+        <select id="printSide">
+            <option value="single">Single Sided</option>
+            <option value="double">Double Sided</option>
+        </select>
+        <div id="costInfo" class="info"></div>
+        <button onclick="showPayment()">Proceed to Payment</button>
+    </div>
+
+    <div class="card hidden" id="paymentCard">
+        <h3>Payment</h3>
+        <p>Amount: ₹<span id="amount">0</span></p>
+        <p>UPI: <strong id="upiId">city@okaxis</strong></p>
+        <button onclick="confirmPayment()">I Have Paid</button>
+    </div>
+
+    <div class="card success hidden" id="successCard">
+        <h2>✓ Success!</h2>
+        <p>Queue Position: <strong>#<span id="position">-</span></strong></p>
+        <p>Job ID: <strong id="jobId">-</strong></p>
+    </div>
+
+    <script>
+        let uploadedFile = null;
+        let filePages = 0;
+        let totalCost = 0;
+
+        document.getElementById('fileInput').addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                const res = await fetch('/api/upload', { method: 'POST', body: formData });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    document.getElementById('fileInfo').innerHTML = `❌ ${data.error} (${data.pages} pages)`;
+                    document.getElementById('fileInfo').classList.remove('hidden');
+                    return;
+                }
+
+                uploadedFile = data;
+                filePages = data.pages;
+                document.getElementById('fileInfo').innerHTML = `✅ ${data.filename} - ${data.pages} pages`;
+                document.getElementById('fileInfo').classList.remove('hidden');
+                document.getElementById('optionsCard').classList.remove('hidden');
+                calculateCost();
+            } catch (err) {
+                alert('Upload failed: ' + err.message);
+            }
+        });
+
+        function calculateCost() {
+            const color = document.getElementById('colorMode').value;
+            const copies = parseInt(document.getElementById('copies').value);
+            const side = document.getElementById('printSide').value;
+            const rate = color === 'color' ? 10 : 5;
+            const pages = side === 'double' ? Math.ceil(filePages / 2) : filePages;
+            totalCost = pages * rate * copies;
+            document.getElementById('costInfo').innerHTML = `Cost: ${filePages} pages × ${copies} copies × ₹${rate} = ₹${totalCost}`;
+        }
+
+        document.getElementById('colorMode').addEventListener('change', calculateCost);
+        document.getElementById('copies').addEventListener('change', calculateCost);
+        document.getElementById('printSide').addEventListener('change', calculateCost);
+
+        function showPayment() {
+            document.getElementById('amount').textContent = totalCost;
+            document.getElementById('paymentCard').classList.remove('hidden');
+        }
+
+        async function confirmPayment() {
+            const color = document.getElementById('colorMode').value;
+            const copies = parseInt(document.getElementById('copies').value);
+            const side = document.getElementById('printSide').value;
+
+            try {
+                const res = await fetch('/api/create-job', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        tempId: uploadedFile.tempId,
+                        filename: uploadedFile.filename,
+                        pages: filePages,
+                        color: color,
+                        copies: copies,
+                        doubleSided: side === 'double',
+                        amount: totalCost,
+                        paymentMethod: 'UPI'
+                    })
+                });
+
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('position').textContent = data.queuePosition;
+                    document.getElementById('jobId').textContent = data.jobId;
+                    document.getElementById('successCard').classList.remove('hidden');
+                }
+            } catch (err) {
+                alert('Payment failed: ' + err.message);
+            }
+        }
+    </script>
+</body>
+</html>
+

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        h1 { color: #333; }
+        table {
+            width: 100%;
+            background: white;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th { background: #4CAF50; color: white; }
+        button {
+            padding: 8px 15px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 2px;
+        }
+        .btn-print { background: #2196F3; color: white; }
+        .btn-done { background: #4CAF50; color: white; }
+        .pending { color: orange; font-weight: bold; }
+        .printing { color: blue; font-weight: bold; }
+        .completed { color: green; font-weight: bold; }
+        .stats {
+            display: flex;
+            gap: 20px;
+            margin: 20px 0;
+        }
+        .stat {
+            flex: 1;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        .stat h2 { margin: 0; color: #4CAF50; }
+    </style>
+</head>
+<body>
+    <h1>Shop Admin Panel</h1>
+    <button onclick="location.reload()">🔄 Refresh</button>
+
+    <div class="stats">
+        <div class="stat">
+            <h2 id="total">0</h2>
+            <p>Total Jobs</p>
+        </div>
+        <div class="stat">
+            <h2 id="pending">0</h2>
+            <p>Pending</p>
+        </div>
+        <div class="stat">
+            <h2 id="completed">0</h2>
+            <p>Completed</p>
+        </div>
+    </div>
+
+    <h2>Print Queue</h2>
+    <table id="queueTable">
+        <thead>
+            <tr>
+                <th>Job ID</th>
+                <th>File</th>
+                <th>Pages</th>
+                <th>Mode</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody id="queueBody">
+            <tr><td colspan="7" style="text-align:center;">Loading...</td></tr>
+        </tbody>
+    </table>
+
+    <script>
+        async function loadQueue() {
+            try {
+                const res = await fetch('/api/queue');
+                const data = await res.json();
+                
+                document.getElementById('total').textContent = data.queue.length;
+                document.getElementById('pending').textContent = data.queue.filter(j => j.status === 'pending').length;
+                document.getElementById('completed').textContent = data.queue.filter(j => j.status === 'completed').length;
+
+                const tbody = document.getElementById('queueBody');
+                if (data.queue.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">No jobs in queue</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = data.queue.map(job => `
+                    <tr>
+                        <td><strong>${job.requestId}</strong></td>
+                        <td>${job.filename}</td>
+                        <td>${job.pages}</td>
+                        <td>${job.mode === 'color' ? '🎨 Color' : '⚫ B&W'}</td>
+                        <td>₹${job.amount}</td>
+                        <td class="${job.status}">${job.status.toUpperCase()}</td>
+                        <td>
+                            ${job.status === 'pending' ? 
+                                `<button class="btn-print" onclick="startPrint('${job.requestId}')">▶ Print</button>` : 
+                                job.status === 'printing' ? 
+                                `<button class="btn-done" onclick="markDone('${job.requestId}')">✓ Done</button>` : 
+                                '-'
+                            }
+                        </td>
+                    </tr>
+                `).join('');
+            } catch (err) {
+                console.error('Error loading queue:', err);
+            }
+        }
+
+        async function startPrint(id) {
+            try {
+                await fetch('/api/update-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ requestId: id, status: 'printing' })
+                });
+                loadQueue();
+            } catch (err) {
+                alert('Error: ' + err.message);
+            }
+        }
+
+        async function markDone(id) {
+            try {
+                await fetch('/api/update-status', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ requestId: id, status: 'completed' })
+                });
+                alert('✓ Job ' + id + ' completed!');
+                loadQueue();
+            } catch (err) {
+                alert('Error: ' + err.message);
+            }
+        }
+
+        loadQueue();
+        setInterval(loadQueue, 5000); // Auto-refresh every 5 seconds
+    </script>
+</body>
+</html>
+
